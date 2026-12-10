@@ -9,7 +9,7 @@ const __dirname = path.dirname(__filename);
 
 // base './' => يعمل على أي استضافة ثابتة (Netlify / Vercel / GitHub Pages) وفي أي مجلد فرعي.
 export default defineConfig({
-  base: "./",
+  base: "/Elemental-Wizard/",
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
