@@ -161,8 +161,8 @@ Each new camera frame passes through several stages before the game decides whet
 ```mermaid
 flowchart LR
     A["Webcam Input"] --> B["MediaPipe<br/>21 Hand Landmarks"]
-    B --> C["Feature Extraction<br/>57 Features"]
-    C --> D["Pose Classification<br/>MLP + Rules"]
+    B --> C["Feature Extraction<br/>61 Features"]
+    C --> D["Pose Classification<br/>Exported MLP"]
     D --> E["Temporal Gesture Engine"]
     E --> F["Spell Recognition"]
     F --> G["Game Interaction"]
@@ -200,22 +200,11 @@ The WASM files and hand landmark model are bundled with the application, avoidin
 
 ### 3. Feature Engineering — `src/cv/features.ts`
 
-Raw landmark coordinates change when the hand moves, rotates, or gets closer to the camera.
+Raw landmark coordinates change when the hand moves, rotates, or gets closer to the camera. The feature pipeline transforms hand landmarks into a normalized numerical representation for classification.
 
-To make gesture recognition more robust, the system transforms the landmarks into normalized geometric features.
+The final exported classifier expects **61 input features per hand**. The training notebook and browser implementation must use the same feature order and normalization; the parity fixture and test are included to detect differences between the Python and TypeScript implementations.
 
-The process consists of:
-
-1. **Translation Normalization:** Move the wrist to `(0, 0)`.
-2. **Scale Normalization:** Normalize the distance between the wrist and middle-finger base to 1.
-3. **Rotation Normalization:** Rotate the hand so the middle-finger base points upward.
-4. **Feature Extraction:**
-   - 38 coordinate features from 19 landmarks × 2 coordinates.
-   - 19 geometric distance features.
-
-**Total: 57 features per hand.**
-
-The same feature extraction logic is implemented in both `features.ts` and Notebook 03, ensuring that the training pipeline and browser inference use compatible representations.
+The feature stage prepares the hand data for the classifier rather than passing raw camera frames directly to the model. The exported model requires exactly 61 values, so the Python and TypeScript feature outputs must be checked for matching length, order, and normalization with the included parity test before release.
 
 ### 4. Gesture Classification — `src/cv/pose.ts`
 
@@ -223,45 +212,28 @@ The classifier recognizes nine gestures:
 
 `fist` · `open` · `point` · `two` · `pinch` · `thumb` · `horns` · `shaka` · `none`
 
-The system uses a model-first, rules-based fallback strategy.
+The deployed classifier uses the exported MLP model. Geometric rules are retained in the evaluation notebook as an offline baseline for comparison; they are not part of the current game classifier.
 
 ```mermaid
 flowchart TD
-    A["Hand Features"] --> B{"Is the trained model available?"}
-
-    B -->|No| C["Geometric Rules"]
-    B -->|Yes| D["MLP Prediction"]
-
-    D --> E{"Confidence >= 0.6?"}
-
-    E -->|Yes| F["Use Model Prediction"]
-    E -->|No| C
-
-    C --> G["Fallback Prediction"]
-    F --> H["Recognized Gesture"]
-    G --> H
+    A["61 Hand Features"] --> B["Exported MLP Model"]
+    B --> C["Gesture Probabilities"]
+    C --> D["Recognized Gesture"]
 ```
 
 #### The MLP Model
 
-The custom classifier is a small Multi-Layer Perceptron:
+The selected classifier is a Multi-Layer Perceptron (MLP) with this architecture:
 
-**57 → 64 → 32 → 9**
+**61 → 128 → 64 → 32 → 9**
 
-It contains approximately 6,089 trainable parameters.
+The input layer receives 61 features, the three hidden layers learn increasingly useful combinations of those features, and the output layer produces scores for the nine gesture classes.
 
-The exported JSON file stores the model's weights, biases, and scaling parameters. The browser performs the matrix operations directly, without requiring TensorFlow or ONNX Runtime.
+The exported JSON stores the class names, StandardScaler parameters, weights, and biases. The browser performs the forward-pass calculations directly, without loading scikit-learn, TensorFlow, or ONNX Runtime.
 
 #### Geometric Fallback Rules
 
-The project also includes a geometric rules-based classifier.
-
-It uses finger extension ratios, open-finger counts, thumb position, and pinch detection to estimate the hand pose.
-
-The fallback provides a second classification path when:
-
-- The trained model is unavailable.
-- The model's confidence falls below the configured threshold.
+A geometric rules-based classifier is retained in Notebook 05 as an offline baseline. It estimates poses using hand geometry and is compared with the MLP during evaluation; it is not included in the current deployed game pipeline.
 
 This allows the game to retain basic gesture recognition even without the exported model.
 
@@ -301,14 +273,9 @@ sequenceDiagram
     User->>Camera: Perform Hand Gesture
     Camera->>MP: Capture Video Frame
     MP->>FE: Extract 21 Landmarks
-    FE->>ML: Generate 57 Features
+    FE->>ML: Generate 61 Features
 
-    alt Model Available and Confidence >= 0.6
-        ML->>GE: Predicted Gesture
-    else Model Unavailable or Low Confidence
-        ML->>GE: Rule-Based Fallback
-    end
-
+    ML->>GE: Predicted Gesture
     GE->>GE: Check Stability and Movement
     GE->>Game: Activate Recognized Spell
     Game->>User: Display Spell Effect
@@ -331,7 +298,7 @@ The diagnostics display:
 
 ## 🧪 Machine Learning Workflow
 
-Python is used exclusively for dataset preparation and model development. The deployed game performs inference directly in the browser.
+Python is used for dataset exploration, preprocessing, feature engineering, training, evaluation, and model export. The deployed game runs inference in the browser.
 
 ### Offline Model Development Flow
 
@@ -339,115 +306,88 @@ Python is used exclusively for dataset preparation and model development. The de
 flowchart LR
     A["Gesture Dataset"] --> B["EDA and Cleaning"]
     B --> C["Preprocessing"]
-    C --> D["Feature Engineering<br/>57 Features"]
-    D --> E["MLP Training"]
-    E --> F["Model Evaluation"]
-    F --> G["JSON Model Export"]
-
+    C --> D["Feature Engineering<br/>61 Features"]
+    D --> E["GroupKFold Training<br/>6 Folds by Person"]
+    E --> F["Evaluation and Error Analysis"]
+    F --> G["Final Training and JSON Export"]
     G -.-> H["Browser Inference"]
-
-    style A fill:#172554,stroke:#60A5FA,color:#fff
-    style B fill:#172554,stroke:#60A5FA,color:#fff
-    style C fill:#172554,stroke:#60A5FA,color:#fff
-    style D fill:#164E63,stroke:#22D3EE,color:#fff
-    style E fill:#164E63,stroke:#22D3EE,color:#fff
-    style F fill:#164E63,stroke:#22D3EE,color:#fff
-    style G fill:#422006,stroke:#FBBF24,color:#fff
-    style H fill:#422006,stroke:#FBBF24,color:#fff
 ```
 
-The project includes five Jupyter notebooks.
+The project contains six notebooks, intended to be run in order:
 
-| # | Notebook | Main Responsibilities | Output |
+| # | Notebook | Main Responsibilities | Key Output |
 |---|---|---|---|
-| 01 | `01_data_exploration_eda` | Dataset dimensions, missing values, duplicates, gesture distribution, hand position, and sample visualization. | Exploratory analysis |
-| 02 | `02_preprocessing` | Data cleaning, duplicate removal, gesture filtering, and landmark preparation. | `work/pts.npy` |
-| 03 | `03_feature_engineering` | Landmark normalization, 57-feature extraction, geometric rules, and visualization. | `work/X.npy` |
-| 04 | `04_training` | Dataset splitting, MLP training, and training diagnostics. | `work/model.joblib` |
-| 05 | `05_evaluation_export` | Model evaluation, classification report, confusion matrix, error analysis, final training, and JSON export. | `public/models/pose_model.json` |
+| 01 | `01_data_exploration_eda.ipynb` | Inspect dataset structure, labels, distributions, and sample landmarks. | Exploration results |
+| 02 | `02_preprocessing.ipynb` | Prepare and clean landmark data and labels. | Prepared arrays |
+| 03 | `03_feature_engineering.ipynb` | Normalize landmarks and create model features and augmented variants. | Feature arrays |
+| 04 | `04_training.ipynb` | Compare MLP candidates using six-fold GroupKFold grouped by participant. | `work/cv_results.npz`, `work/chosen.json` |
+| 05 | `05_evaluation.ipynb` | Evaluate out-of-fold predictions, compare with geometric rules, inspect per-class and per-person results, and analyze errors. | Evaluation tables and figures |
+| 06 | `06_export.ipynb` | Train the selected model on all available data, export it, and verify numerical parity. | `public/models/pose_model.json`, `src/cv/parity.fixture.json` |
 
-### Dataset
+### Dataset and Split Strategy
 
-The gesture dataset contains approximately:
+The training workflow reports **8,080 samples from 13 participants**, covering nine gesture labels. Each sample is represented by hand-landmark data and its corresponding gesture label.
 
-- **8,080 samples**
-- **9 gesture classes**
-- **18 participants**
-- **405 recording segments**
+Notebook 04 uses **GroupKFold with six folds**, grouping samples by participant (`persons`). In each iteration, one fold of participants is held out for testing while the other five folds are used for training. Across the six iterations, every sample receives an out-of-fold prediction from a model that did not train on that participant.
 
-Each row represents a hand sample containing a gesture label and 21 landmark coordinates:
+This is not a single random 80/20 holdout split. Grouping by participant is intended to measure how well the model handles people it did not see during training and to reduce overly optimistic results caused by similar frames from the same person appearing on both sides of a split.
 
-`x0, y0, x1, y1, ..., x20, y20`
+### Training Decisions
 
-The dataset is stored in CSV format.
+- **Participant-based validation:** `GroupKFold(n_splits=6)` keeps each participant within one fold.
+- **Training-only augmentation:** Original, mirrored, rotated, and rotated-plus-mirrored versions are added to the training portion only. The held-out test samples remain unaugmented.
+- **Candidate comparison:** The 61-feature small and deep MLP candidates are compared using Accuracy and Macro-F1. The selected candidate is `deep_61` with hidden layers `(128, 64, 32)`.
+- **Feature scaling:** `StandardScaler` is fitted as part of the model pipeline.
+- **Final model training:** After evaluation, Notebook 06 retrains the selected configuration on all available samples and their training augmentations.
+- **Export verification:** The exported JSON forward pass is compared with scikit-learn probabilities; the notebook reports a maximum difference of `0.0` on its verification samples.
 
-### Training Environment
-
-Install the Python dependencies:
-
-```bash
-pip install -r notebook/requirements.txt
-```
-
-Then launch Jupyter:
-
-```bash
-cd notebook
-jupyter notebook
-```
-
-Run the notebooks in order, from 01 through 05.
-
-Before running the notebooks, configure the dataset path, label column, and coordinate aspect ratio in the relevant setup cells.
-
-### Important Training Decisions
-
-- **Temporal block splitting:** Consecutive frames are highly correlated. Random sample-level splitting can place nearly identical frames in both training and testing sets.
-- **Mirrored augmentation:** Mirrored samples are added to training to improve robustness to left- and right-hand variations.
-- **Feature scaling:** `StandardScaler` is applied before the MLP.
-- **Model export verification:** The exported JSON inference implementation is compared against scikit-learn predictions, with a target maximum deviation below `1e-6`.
-- **Three-way evaluation:** The evaluation notebook compares the geometric rules, the MLP model, and the actual model-plus-fallback decision strategy.
-
-**Evaluation note:** The current split still contains recording segments shared between training and testing. A fully recording-independent evaluation is therefore still pending. The reported test accuracy should be interpreted as preliminary rather than as a definitive measure of generalization to unseen recordings or participants.
-
----
+The final model's 100% training accuracy is a training-set result, not an estimate of performance on unseen people. The out-of-fold evaluation is the more relevant generalization estimate.
 
 ## 📊 Results and Evaluation
 
-The following measurements represent the current evaluation run.
+The following results come from Notebook 05. The main evaluation uses out-of-fold predictions from the participant-based GroupKFold process.
 
-| Metric | Result |
+### Overall Model Comparison
+
+| Model | Accuracy | Macro-F1 |
+|---|---:|---:|
+| Deep MLP (`deep_61`) | **95.01%** | **92.9%** |
+| Geometric Rules baseline | 95.1% | 90.1% |
+
+The geometric baseline has a marginally higher Accuracy, while the selected Deep MLP achieves the stronger Macro-F1. Therefore, it would be inaccurate to claim that the MLP wins on every metric.
+
+### Per-Gesture Results — Deep MLP
+
+| Gesture | Precision | Recall | F1-score |
+|---|---:|---:|---:|
+| `fist` | 0.99 | 0.93 | 0.96 |
+| `open` | 0.96 | 0.91 | 0.94 |
+| `point` | 1.00 | 0.99 | 0.99 |
+| `two` | 0.93 | 0.98 | 0.96 |
+| `pinch` | 1.00 | 1.00 | 1.00 |
+| `thumb` | 0.84 | 0.97 | 0.90 |
+| `horns` | 0.98 | 0.99 | 0.98 |
+| `shaka` | 0.95 | 1.00 | 0.97 |
+| `none` | 0.69 | 0.64 | 0.66 |
+
+The weakest recall is for `none` (0.64), followed by `open` (0.91). These classes are useful priorities for future data collection and model improvement.
+
+### Why Participant-Based Evaluation Matters
+
+Notebook 05 also compares the participant-based split with an additional block-based experiment:
+
+| Evaluation Setup | Accuracy |
 |---|---:|
-| Test samples | 1,690 |
-| **Test Accuracy** | **97.93%** |
-| Training Accuracy | 99.95% |
-| Generalization Gap | 2.02 percentage points |
-| Number of Test Errors | 35 |
+| Grouped by participant (unseen people) | **95.01%** |
+| Grouped by recording blocks (same people can appear in train and test) | 98.33% |
 
-### Error Analysis
+The higher block-based score illustrates how allowing the same participants to appear in both training and testing can produce a more optimistic estimate. The participant-based result is the primary evaluation reported here.
 
-The current errors are concentrated in a few gesture pairs:
+### Error Analysis and Limitations
 
-| Actual Gesture | Predicted Gesture | Errors |
-|---|---|---:|
-| `none` | `open` | 15 |
-| `fist` | `thumb` | 11 |
-| `open` | `none` | 7 |
-| `thumb` | `fist` | 2 |
+The evaluation contains **403 incorrect predictions out of 8,080 samples**. The notebook also reviews results by participant and inspects the most confident incorrect predictions to help identify difficult gestures and possible labeling issues.
 
-The confusion between `fist` and `thumb` was also observed during practical gameplay testing.
-
-This is an important area for further dataset inspection and model improvement.
-
-### Evaluation Limitations
-
-The current evaluation split has shared recording segments between training and testing. Consequently, the current accuracy does not establish performance on completely unseen recordings.
-
-A recording-independent evaluation is planned before making stronger generalization claims.
-
-Additional measurements such as real-world FPS, detection latency, and performance on unseen participants should be reported only after being measured under documented conditions.
-
----
+These are offline dataset results. They should not be interpreted as a guarantee of real-world accuracy for every camera, lighting condition, hand position, or unseen user. Real-world FPS and latency should be reported only from a documented measurement run.
 
 ## 🗂️ Project Architecture
 
@@ -460,7 +400,9 @@ elemental-wizard/
 │   │   ├── features.ts
 │   │   ├── pose.ts
 │   │   ├── engine.ts
-│   │   └── engine.test.ts
+│   │   ├── engine.test.ts
+│   │   ├── parity.fixture.json
+│   │   └── parity.test.ts
 │   │
 │   ├── game/
 │   │   ├── Game.ts
@@ -480,7 +422,8 @@ elemental-wizard/
 │   ├── 02_preprocessing.ipynb
 │   ├── 03_feature_engineering.ipynb
 │   ├── 04_training.ipynb
-│   ├── 05_evaluation_export.ipynb
+│   ├── 05_evaluation.ipynb
+│   ├── 06_export.ipynb
 │   └── requirements.txt
 │
 ├── public/
@@ -495,6 +438,8 @@ elemental-wizard/
 ├── package-lock.json
 └── README.md
 ```
+
+The `parity.fixture.json` and `parity.test.ts` files help verify that the browser-side feature extraction and model inference remain consistent with the Python export pipeline.
 
 ### Technology Stack
 
@@ -528,8 +473,8 @@ Python is only required if you want to reproduce the model training workflow.
 ### 1. Clone the Repository
 
 ```bash
-git clone <YOUR_REPOSITORY_URL>
-cd elemental-wizard
+git clone https://github.com/Rana369-Tarek/Elemental-Wizard.git
+cd Elemental-Wizard
 ```
 
 ### 2. Install Dependencies
@@ -573,7 +518,7 @@ HTTPS is required for webcam access on deployed websites. Localhost is an except
 
 ### 5. Exporting a New Gesture Model
 
-After completing Notebook 05, the exported model is written to:
+After completing Notebook 06, the exported model is written to:
 
 ```text
 public/models/pose_model.json
