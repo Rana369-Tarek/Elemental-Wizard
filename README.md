@@ -25,7 +25,7 @@ Open the game · Allow camera access · Cast fireballs, lightning, and storms us
 
 **5 Worlds · 50 Levels · 5 Bosses · 12 Spells · 9 Hand Gestures**
 
-![demo link](https://rana369-tarek.github.io/Elemental-Wizard/)
+[![Play Elemental Wizard](https://img.shields.io/badge/🎮_PLAY_NOW-Elemental_Wizard-8A2BE2?style=for-the-badge)](https://rana369-tarek.github.io/Elemental-Wizard/)
 
 </div>
 
