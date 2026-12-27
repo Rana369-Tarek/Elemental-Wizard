@@ -124,10 +124,10 @@ Mana regenerates over time, while powerful spells consume more energy.
 - **Interactive How to Play Guide:** Animated spell instructions and an on-screen hand skeleton with colored indicators.
 - **Audio:** Sound effects and background music powered by Web Audio, with a mute control.
 
-### 🪄 Spells and Gestures
+###  Spells and Gestures
 
 | Spell | Gesture / Movement | Activation Condition | Mana |
-|---|---|---|---:|
+|---     |---|---|---:|
 | 🔥 **Fireball** | Make a fist, then open and push your hand forward. | Hold a fist for > 0.1s, then open within 0.75s. | 10 |
 | 🛡️ **Arcane Shield** | Hold an open palm. | Maintain the pose for 1 second. | 0 |
 | ⚡ **Chain Lightning** | Raise your index and middle fingers. | Hold for 0.16s. | 14 |
