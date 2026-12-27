@@ -27,6 +27,7 @@ Open the game · Allow camera access · Cast fireballs, lightning, and storms us
 
 [![Play Elemental Wizard](https://img.shields.io/badge/🎮_PLAY_NOW-Elemental_Wizard-8A2BE2?style=for-the-badge)](https://rana369-tarek.github.io/Elemental-Wizard/)
 
+[![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/rana369-tarek/elemental-wizard?utm_source=readme&utm_medium=badge)
 </div>
 
 ---
